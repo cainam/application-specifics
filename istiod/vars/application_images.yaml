@@ -285,7 +285,7 @@ images:
       host_sysroot = repository_rule(implementation = _impl, local = True)
       EOF
 
-      cat bazel/local_llvm.bzl <<'EOF'
+      cat > bazel/local_llvm.bzl <<'EOF'
       """Toolchain root repository assembled from the clang found on the host.
 
       Use llvm_root / clang only to override the detection.
