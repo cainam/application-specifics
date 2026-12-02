@@ -3,7 +3,6 @@ images:
   section: local
   requires:
   - base
-  type: gentoo-image-builder
   tag: 8.8.1
   env:
     JAVA_HOME: /opt/zulu
@@ -45,7 +44,6 @@ images:
   section: local
   requires:
   - bazel
-  type: gentoo-image-builder
   build:
     packages: app-arch/zip
     configure_builder: |
@@ -73,101 +71,372 @@ images:
   tag: "{{ software.istio.version }}"
   requires:
   - envoy-base
-  type: gentoo-image-builder
   # following is to turn yaml into shell scripts again for execution in interactive container env
   # yq -r '.[] | .[] | select(type == "object" and .name == "envoy") | .build[]' ../application-specifics/istiod/vars/application_images.yaml | sed -e 's/{{\s*software.istio.version\s*}}/1.31.0/g' 
   build:
     configure_builder: |
-      cd /var/tmp; rm -rf * /root/.cache
       export JAVA_HOME=/opt/zulu
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):${JAVA_HOME}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       export CC=$(which clang)
+
+      cd /bazel
+      bazel --output_user_root=/tmp/bazel-src query 'kind(cc_binary, //third_party/ijar/... + //src/tools/singlejar/...)'
+      bazel --output_user_root=/tmp/bazel-src build -c opt \
+        //third_party/ijar:ijar //third_party/ijar:zipper //src/tools/singlejar:singlejar_local
+      B=$(bazel --output_user_root=/tmp/bazel-src info bazel-bin -c opt)
+      install -m 755 $B/third_party/ijar/ijar $B/third_party/ijar/zipper $B/src/tools/singlejar/singlejar_local /usr/local/bin/
+      rm -rf /tmp/bazel-src/
+      cd /var/tmp; rm -rf * /root/.cache
+
       git clone --depth 1 --single-branch -b {{ software.istio.version }} https://github.com/istio/proxy.git; cd proxy
       echo "build --define tcmalloc=disabled" >> .bazelrc
-      mkdir -p tools/jdk/
-      echo 'workspace(name = "local_jdk")' > tools/jdk/WORKSPACE
-      cat > tools/jdk/BUILD.bazel <<'EOF'
+
+      cat > <<'EOF'
+      # rules_java's prebuilt native tools (ijar, singlejar, ...) are glibc-only.
+      # Replace the linux_aarch64 tools repo with a stub that symlinks the
+      # natively built binaries from /usr/local/bin.
+      bazel_dep(name = "rules_java", version = "9.9.0")
+
+      java_toolchains = use_extension("@rules_java//java:extensions.bzl", "toolchains")
+
+      host_java_tools_repo = use_repo_rule("//bazel:host_java_tools.bzl", "host_java_tools")
+
+      host_java_tools_repo(name = "host_java_tools_linux_aarch64")
+
+      host_jdk_repo = use_repo_rule("//bazel:host_jdk.bzl", "host_jdk")
+
+      host_jdk_repo(name = "host_jdk", jdk_home = "/opt/zulu")
+
+      override_repo(
+          java_toolchains,
+          remote_java_tools_linux_aarch64 = "host_java_tools_linux_aarch64",
+          remotejdk25_linux_aarch64 = "host_jdk",
+      )
+
+      local_runtime_repo = use_repo_rule(
+          "@rules_python//python/local_toolchains:repos.bzl",
+          "local_runtime_repo",
+      )
+      local_runtime_toolchains_repo = use_repo_rule(
+          "@rules_python//python/local_toolchains:repos.bzl",
+          "local_runtime_toolchains_repo",
+      )
+
+      local_runtime_repo(
+          name = "local_python3",
+          interpreter_path = "/usr/bin/python3",
+          on_failure = "fail",
+      )
+
+      local_runtime_toolchains_repo(
+          name = "local_python_toolchains",
+          runtimes = ["local_python3"],
+          target_compatible_with = {
+              "local_python3": ["@platforms//os:linux", "@platforms//cpu:aarch64"],
+          },
+      )
+
+      register_toolchains("@local_python_toolchains//:all")
+
+
+      local_llvm_repo = use_repo_rule("//bazel:local_llvm.bzl", "local_llvm_repository")
+      local_llvm_repo(
+          name = "local_llvm",
+          llvm_root = "/usr/lib/llvm/22",
+      )
+
+      llvm_minimal_ext = use_extension("@envoy_toolshed//compile:extensions.bzl", "llvm_minimal_extension")
+      override_repo(
+          llvm_minimal_ext,
+          llvm_minimal_linux_arm64 = "local_llvm",
+          llvm_minimal_linux_x64 = "local_llvm",
+          llvm_minimal_macos_arm64 = "local_llvm",
+      )
+      EOF
+
+      cat > bazel/host_java_tools.bzl <<'EOF'
+      """Stand-in for @remote_java_tools_linux_aarch64 using host-installed binaries.
+
+      rules_java's prebuilt ijar/singlejar are glibc binaries and cannot run on musl.
+      This repo exposes the same targets, backed by symlinks to natively built tools.
+      """
+
+      _REQUIRED = {
+          "ijar": "java_tools/ijar/ijar",
+          "singlejar_local": "java_tools/src/tools/singlejar/singlejar_local",
+      }
+
+      # No musl build available for these; fail loudly if the build ever runs them.
+      _OPTIONAL = {
+          "one_version_main": "java_tools/src/tools/one_version/one_version_main",
+          "turbine_direct_graal": "java_tools/turbine_direct_graal",
+      }
+
+      def _impl(rctx):
+          for name, dest in _REQUIRED.items():
+              src = rctx.path(rctx.attr.bin_dir + "/" + name)
+              if not src.exists:
+                  fail("%s not found in %s; install the natively built tool there." % (name, rctx.attr.bin_dir))
+              rctx.symlink(src, dest)
+
+          for name, dest in _OPTIONAL.items():
+              src = rctx.path(rctx.attr.bin_dir + "/" + name)
+              if src.exists:
+                  rctx.symlink(src, dest)
+              else:
+                  rctx.file(
+                      dest,
+                      "#!/bin/sh\necho 'host_java_tools: no host-built %s available' >&2\nexit 1\n" % name,
+                      executable = True,
+                  )
+
+          rctx.file("BUILD.bazel", """package(default_visibility = ["//visibility:public"])
+
+      filegroup(name = "prebuilt_one_version", srcs = ["java_tools/src/tools/one_version/one_version_main"])
+      filegroup(name = "prebuilt_singlejar", srcs = ["java_tools/src/tools/singlejar/singlejar_local"])
+      filegroup(name = "ijar_prebuilt_binary", srcs = ["java_tools/ijar/ijar"])
+      filegroup(name = "turbine_direct_graal", srcs = ["java_tools/turbine_direct_graal"])
+      """)
+
+      host_java_tools = repository_rule(
+          implementation = _impl,
+          local = True,
+          attrs = {"bin_dir": attr.string(default = "/usr/local/bin")},
+      )
+      EOF
+
+      cat > bazel/host_jdk.bzl <<'EOF'
+      """Stand-in for @remotejdk25_linux_aarch64 backed by the host's musl JDK.
+
+      rules_java 9.x hardcodes the default java_toolchain's runtime to
+      //toolchains:remotejdk_25 (a java_runtime_version_alias, which applies a
+      transition setting --java_runtime_version=remotejdk_25 to that edge). That
+      transition overrides the command line, so --java_runtime_version=local_jdk /
+      --tool_java_runtime_version=local_jdk and extra_toolchains for local_jdk
+      never reach the javac worker: Bazel always resolves the remote JDK repo,
+      whose binaries are glibc-only and fail to exec on musl.
+
+      The only supported lever is to override the generated JDK repo itself with a
+      repo that exposes the same //:jdk java_runtime from a musl-capable JDK.
+      """
+
+      _BUILD = """load("@rules_java//java/toolchains:java_runtime.bzl", "java_runtime")
+
+      package(default_visibility = ["//visibility:public"])
+
+      exports_files(["WORKSPACE", "BUILD.bazel"])
+
+      filegroup(name = "jre", srcs = glob(["jre/bin/**", "jre/lib/**"], allow_empty = True))
+      filegroup(name = "jdk-bin", srcs = glob(["bin/**"], allow_empty = True))
+      filegroup(name = "jdk-conf", srcs = glob(["conf/**"], allow_empty = True))
+      filegroup(name = "jdk-include", srcs = glob(["include/**"], allow_empty = True))
+      filegroup(name = "jdk-lib", srcs = glob(["lib/**", "release"], allow_empty = True))
+      filegroup(name = "jdk-jmods", srcs = glob(["jmods/**"], allow_empty = True))
+
+      JAVA_SRCS = [":jdk-bin", ":jdk-conf", ":jdk-include", ":jdk-lib", ":jre"]
+
       java_runtime(
-          name = "local_jdk_runtime",
-          java_home = "/opt/zulu",
-          visibility = ["//visibility:public"],
-      )
-      
-      toolchain(
-          name = "bootstrap_runtime_toolchain_definition",
-          toolchain = ":local_jdk_runtime",
-          toolchain_type = "@bazel_tools//tools/jdk:bootstrap_runtime_toolchain_type",
-          visibility = ["//visibility:public"],
-      )
-      
-      toolchain(
-          name = "runtime_toolchain_definition",
-          toolchain = ":local_jdk_runtime",
-          toolchain_type = "@bazel_tools//tools/jdk:runtime_toolchain_type",
-          visibility = ["//visibility:public"],
-      )
-      EOF
-      cat > add-pt1.txt <<'EOF'
-      http_archive(
-          name = "rules_python",
-          sha256 = "f609f341d6e9090b981b3f45324d05a819fd7a5a56434f849c761971ce2c47da",
-          strip_prefix = "rules_python-1.7.0",
-          url = "https://github.com/bazel-contrib/rules_python/releases/download/1.7.0/rules_python-1.7.0.tar.gz",
-          patch_cmds = [
-          "sed -i '/\"3.12.12\": {/,/\"strip_prefix\"/ s/\"sha256\": {/&\\\n            \"aarch64-unknown-linux-musl\": \"1ea93c2ec158c3ede85e7123a2492a5d04e403ef2d924245f3e0e38276274779\",/' python/versions.bzl",
-                  "sed -i '/platforms = {/a\\\n        \"aarch64-unknown-linux-musl\": platform_info(\\\n            compatible_with = [\\\n                \"@platforms//os:linux\",\\\n                \"@platforms//cpu:aarch64\",\\\n            ],\\\n            os_name = LINUX_NAME,\\\n            arch = \"aarch64\",\\\n        ),' python/versions.bzl",
-                  ]
+          name = "jdk",
+          srcs = JAVA_SRCS,
+          java = "bin/java",
+          version = {version},
       )
 
-      local_repository(
-          name = "local_jdk",
-          path = "tools/jdk",
+      java_runtime(
+          name = "jdk-with-jmods",
+          srcs = JAVA_SRCS + [":jdk-jmods"],
+          java = "bin/java",
+          version = {version},
       )
+      """
 
-      register_toolchains(
-          "@local_jdk//:bootstrap_runtime_toolchain_definition",
-          "@local_jdk//:runtime_toolchain_definition",
+      def _impl(rctx):
+          home = rctx.path(rctx.attr.jdk_home)
+          if not home.get_child("bin/java").exists:
+              fail("host_jdk: no bin/java under %s; point jdk_home at a JDK" % home)
+          for entry in home.readdir():
+              rctx.symlink(entry, entry.basename)
+          rctx.file("WORKSPACE", 'workspace(name = "host_jdk")\n')
+          rctx.file("BUILD.bazel", _BUILD.format(version = rctx.attr.version))
+
+      host_jdk = repository_rule(
+          implementation = _impl,
+          local = True,
+          attrs = {
+              "jdk_home": attr.string(default = "/opt/zulu"),
+              "version": attr.int(default = 21),
+          },
       )
-
-      register_toolchains("@toolchains_llvm//toolchain:all")
       EOF
-      cat > add-pt2.txt <<'EOF'
-          patch_cmds = [
-      "sed -i 's/name = \"event\"/name = \"unused_event\"/' bazel/foreign_cc/BUILD",
-       "sed -i 's/load(\"@rules_java\\/\\/toolchains:default_java_toolchain.bzl\", \"default_java_toolchain\")/load(\"@rules_java\\/\\/toolchains:default_java_toolchain.bzl\", \"default_java_toolchain\", \"NONPREBUILT_TOOLCHAIN_CONFIGURATION\")/' bazel/BUILD",
-      "sed -i '/javabuilder_jvm_opts/d' bazel/BUILD",
-      "sed -i '/^default_java_toolchain(/a\\    configuration = NONPREBUILT_TOOLCHAIN_CONFIGURATION,' bazel/BUILD",
-              """printf '\ncc_library(
-          name = "event",
-          includes = ["/usr/local/include"],
-          linkopts = ["-L/usr/local/lib", "-levent", "-levent_pthreads" ],
+
+      cat > bazel/host_sysroot.bzl <<'EOF'
+      def _impl(ctx):
+          for d in ["usr/include", "usr/lib", "lib"]:
+              if ctx.path("/" + d).exists:
+                  ctx.symlink("/" + d, d)
+          ctx.file("BUILD.bazel", """
+      filegroup(
+          name = "sysroot",
+          srcs = glob(["usr/include/**", "usr/lib/**", "lib/**"], allow_empty = True),
           visibility = ["//visibility:public"],
-      )\n' >> bazel/foreign_cc/BUILD""",
-          "sed -i 's/PYTHON_VERSION = \"[^\"]*\"/PYTHON_VERSION = \"3.12.12\"/' bazel/repositories_extra.bzl",
-          ],
-      EOF
-      sed  -e '/repo:http/r add-pt1.txt' -e '/sha256 = ENVOY_SHA256,/r add-pt2.txt' -e '/llvm/d' -i WORKSPACE
-      sed -i '/PATH/d' .bazelrc
-      sed -e '/googleurl/d' -i envoy.bazelrc
-      sed -e '/BAZEL_DO_NOT_DETECT_CPP_TOOLCH/d' -i envoy.bazelrc
-      mkdir tools/cmake
-      echo -e 'load("@rules_foreign_cc//toolchains/native_tools:native_tools_toolchain.bzl", "native_tool_toolchain")\nnative_tool_toolchain(
-        name = "gentoo_cmake_resource",
-        path = "/usr/bin/cmake",
-        visibility = ["//visibility:public"],
       )
-      \ntoolchain(
-        name = "my_cmake_toolchain",
-        exec_compatible_with = [
-          "@platforms//os:linux",
-          "@platforms//cpu:aarch64",  # Changed from x86_64 to aarch64
-        ],
-        toolchain = ":gentoo_cmake_resource",
-        toolchain_type = "@rules_foreign_cc//toolchains:cmake_toolchain",
-      )' > tools/cmake/BUILD
-      bazel_options='--verbose_failures --strip=always --config=release --toolchain_resolution_debug=1 --java_runtime_version=local_jdk --tool_java_runtime_version=local_jdk --action_env=PATH='$PATH' --copt=-I/usr/local/include --copt=-Wno-sign-compare --copt=-Wno-error=deprecated-literal-operator --copt=-Wno-error=sign-compare --copt=-Wno-error=nullability-completeness --host_linkopt=-static --linkopt=-static --host_linkopt=-fuse-ld=lld --linkopt=-fuse-ld=lld --copt=-Wno-error --cxxopt=-Wno-error=unused-parameter --define=musl=true --host_linkopt=/usr/lib/libc.a  --linkopt=/usr/local/lib/libicui18n.a --linkopt=/usr/local/lib/libicuuc.a --linkopt=/usr/local/lib/libicudata.a --action_env=CMAKE=/usr/bin/cmake --repo_env=CMAKE=/usr/bin/cmake --extra_toolchains=//tools/cmake:my_cmake_toolchain --copt=-DFLATBUFFERS_LOCALE_INDEPENDENT=0 --copt=-Wno-error=nontrivial-memcall --stamp --subcommands --announce_rc --incompatible_enable_cc_toolchain_resolution=true --cxxopt=--stdlib=libc++ --host_cxxopt=--stdlib=libc++ --linkopt=-lc++ --linkopt=-lc++abi --host_cxxopt=--stdlib=libc++ --host_linkopt=-lc++ --host_linkopt=-lc++abi --copt=-Wno-error=unused-private-field --enable_workspace'
-      until bazel --output_user_root=$PWD/../cache fetch ${bazel_options}   -- //:envoy; do echo "retry in some seconds..."; sleep 5; done
-      bazel  --output_user_root=$PWD/../cache build ${bazel_options} -- //:envoy
+      """)
+
+      host_sysroot = repository_rule(implementation = _impl, local = True)
+      EOF
+
+      cat bazel/local_llvm.bzl <<'EOF'
+      """Toolchain root repository assembled from the clang found on the host.
+
+      Use llvm_root / clang only to override the detection.
+      """
+
+      load("@envoy_toolshed//compile:llvm_minimal.bzl", "render_llvm_repo_build")
+
+      _EXTRA_TARGETS = """
+
+      filegroup(
+          name = "libclang_cpp",
+          srcs = glob(["lib/**/libclang-cpp.so*", "lib64/**/libclang-cpp.so*"], allow_empty = True),
+      )
+
+      filegroup(
+          name = "libllvm",
+          srcs = glob(["lib/**/libLLVM.so*", "lib64/**/libLLVM.so*"], allow_empty = True),
+      )
+
+      cc_library(
+          name = "clang_tooling_headers",
+          hdrs = glob(["include/clang/**", "include/clang-c/**", "include/llvm/**", "include/llvm-c/**"], allow_empty = True),
+          includes = ["include"],
+      )
+      """
+
+      _LIBS = ["libc++.a", "libc++abi.a", "libunwind.a", "libc++.so", "libc++abi.so", "libunwind.so"]
+
+      def _run(rctx, args):
+          r = rctx.execute(args)
+          if r.return_code != 0:
+              fail("local_llvm: %s failed (%d): %s" % (" ".join(args), r.return_code, r.stderr))
+          return r.stdout.strip()
+
+      def _link(rctx, src, dest):
+          if not rctx.path(dest).exists:
+              rctx.symlink(src, dest)
+
+      def _link_children(rctx, src, dest):
+          if not src.exists:
+              return
+          for child in src.readdir():
+              _link(rctx, child, dest + "/" + child.basename)
+
+      def _libcxx_include_dirs(rctx, clang):
+          """Returns the c++/v1 dirs in clang's own include search list for -stdlib=libc++."""
+          cmd = "echo '#include <cstddef>' | \"$0\" --driver-mode=g++ -stdlib=libc++ -x c++ -E -v - 2>&1"
+          out = rctx.execute(["sh", "-c", cmd, str(clang)]).stdout
+          dirs = []
+          in_list = False
+          for line in out.splitlines():
+              if "search starts here" in line:
+                  in_list = True
+              elif "End of search list" in line:
+                  break
+              elif in_list and line.strip().endswith("/c++/v1"):
+                  dirs.append(line.strip())
+          if not dirs:
+              fail("local_llvm: clang reports no libc++ include dir. Search output:\n" + out)
+          return dirs
+
+      def _impl(rctx):
+          clang = rctx.which(rctx.attr.clang)
+          if not clang:
+              fail("local_llvm: '%s' not found in PATH; put it in PATH or set llvm_root." % rctx.attr.clang)
+          if rctx.attr.llvm_root:
+              root = rctx.path(rctx.attr.llvm_root)
+              clang = root.get_child("bin/clang")
+          else:
+              clang = clang.realpath
+              root = clang.dirname.dirname
+          if not clang.exists:
+              fail("local_llvm: no clang at %s" % clang)
+
+          resource_dir = rctx.path(_run(rctx, [clang, "-print-resource-dir"]))
+          major = resource_dir.basename.split(".")[0]
+          version = _run(rctx, [clang, "--version"]).splitlines()[0].partition("clang version ")[2].split(" ")[0] or major
+
+          for d in ["bin", "lib", "lib64", "share", "include"]:
+              _link_children(rctx, root.get_child(d), d)
+
+          # clang resource dir (builtin headers, compiler-rt) under the name the toolchain expects.
+          _link(rctx, resource_dir, "lib/clang/" + major)
+
+          # libc++ headers, exactly where this clang looks for them.
+          for d in _libcxx_include_dirs(rctx, clang):
+              p = rctx.path(d)
+              if p.get_child("array").exists:
+                  _link(rctx, p, "include/c++/v1")
+              else:  # target-specific dir holding __config_site
+                  _link(rctx, p, "include/%s/c++/v1" % p.dirname.dirname.basename)
+
+          # libc++ / libc++abi / libunwind, wherever this clang finds them.
+          found = []
+          for name in _LIBS:
+              f = _run(rctx, [clang, "--driver-mode=g++", "-stdlib=libc++", "-print-file-name=" + name])
+              if f != name and rctx.path(f).exists:
+                  _link(rctx, f, "lib/" + name)
+                  found.append(name)
+
+          print("local_llvm: root=%s clang=%s version=%s resource=%s libs=%s" % (root, clang, version, resource_dir, found))
+
+          build = render_llvm_repo_build(major)
+          libclang_glob = 'glob(["lib/libclang.so*", "lib/libclang*.dylib"], allow_empty = True)'
+          if libclang_glob in build:
+              build = build.replace(
+                  libclang_glob,
+                  'glob(["lib/**/libclang.so*", "lib/**/libclang*.dylib", "lib64/**/libclang.so*", "lib64/**/libclang*.dylib"], allow_empty = True)',
+              )
+          rctx.file("BUILD.bazel", build + _EXTRA_TARGETS + '\nexports_files(["llvm.bzl"])\n')
+          rctx.file("llvm.bzl", """
+      LLVM_VERSION = %r
+      LLVM_MAJOR = %r
+      LLVM_LIB_DIR = "lib"
+      LLVM_IS_HOST = True
+      """ % (version, major))
+
+      local_llvm_repository = repository_rule(
+          implementation = _impl,
+          local = True,
+          environ = ["PATH"],
+          attrs = {
+              "clang": attr.string(default = "clang"),
+              "llvm_root": attr.string(),
+          },
+      )
+      EOF
+
+      export BAZEL_CACHE_DIR="/tmp/bazel" # or /work/bazel, /mnt/rw/bazel, etc.
+      mkdir -p "$BAZEL_CACHE_DIR"
+      export BAZEL_STARTUP_ARGS="--output_user_root=${BAZEL_CACHE_DIR}"
+      cp -dp MODULE.bazel MODULE.bazel.org
+
+      #patch -p1 < local_llvm_musl.patch
+      sed  -i -e '/archive_override(/ { N; /module_name = "envoy_api",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' api/bazel/BUILD bazel/BUILD 2>/dev/null || true","touch andi1"],' -e '}' MODULE.bazel
+      #sed  -i -e '/archive_override(/ { N; /module_name = "envoy",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' bazel/BUILD api/bazel/BUILD","touch andi2"],' -e '}' MODULE.bazel
+      sed  -i -e '/archive_override(/ { N; /module_name = "envoy",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' bazel/BUILD api/bazel/BUILD","touch andi2","""sed -i '\''s|@envoy_toolshed//v8:wee8",|@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression",|'\'' bazel/BUILD""","test $(grep -c '\''@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression'\'' bazel/BUILD) -eq 5"],' -e '}' MODULE.bazel
+
+      sed -i -e 's#sysroot_ext =#host_sysroot_repo = use_repo_rule("//bazel:host_sysroot.bzl", "host_sysroot")\nhost_sysroot_repo(name = "host_sysroot")\n\nsysroot_ext =#' -e '/^sysroot_ext\.setup/,/^)/d'  -e '/^use_repo(sysroot_ext/d' -e 's/istio_sysroot_linux_amd64/host_sysroot/' -e 's/istio_sysroot_linux_arm64/host_sysroot/'  MODULE.bazel
+
+
+      cat append-MODULE.bazel >> MODULE.bazel
+
+      #bazel --output_user_root=/tmp/bazel build --config=release --sandbox_debug  --repo_env=JAVA_HOME=/opt/zulu --java_runtime_version=local_jdk --tool_java_runtime_version=local_jdk --extra_toolchains=@@rules_java++toolchains+local_jdk//:runtime_toolchain_definition  --extra_toolchains=@@rules_java++toolchains+local_jdk//:bootstrap_runtime_toolchain_definition  -- //:envoy
+
+      T=$(clang -dumpmachine)
+
+      bazel_options="--verbose_failures --strip=always --config=release   --repo_env=PATH=$PATH --repo_env=JAVA_HOME=/opt/zulu --java_runtime_version=local_jdk --tool_java_runtime_version=local_jdk --extra_toolchains=@@rules_java++toolchains+local_jdk//:runtime_toolchain_definition  --extra_toolchains=@@rules_java++toolchains+local_jdk//:bootstrap_runtime_toolchain_definition  --copt=--target=$T --linkopt=--target=$T --host_copt=--target=$T --host_linkopt=--target=$T --copt=--no-default-config --linkopt=--no-default-config  --host_copt=--no-default-config --host_linkopt=--no-default-config  --copt=-DFLATBUFFERS_LOCALE_INDEPENDENT=0 --conlyopt=-D_LARGEFILE64_SOURCE  --cxxopt=-Wno-error --cxxopt=-Wno-error=sign-compare --host_cxxopt=-Wno-error=sign-compare"
+
+      until bazel ${BAZEL_STARTUP_ARGS} fetch ${bazel_options}   -- //:envoy; do echo "retry in some seconds..."; sleep 5; done
+      bazel ${BAZEL_STARTUP_ARGS} build ${bazel_options} -- //:envoy
     finish_rootfs_build: |
       strip bazel-bin/envoy
       cp -dp bazel-bin/envoy  ${ROOT}/usr/local/bin/
@@ -177,7 +446,6 @@ images:
   tag: "{{ software.istio.version }}"
   requires:
   - envoy
-  type: gentoo-image-builder
   build:
     entrypoint: ["/usr/local/bin/pilot-agent"]
     user: 1337
@@ -197,7 +465,6 @@ images:
 - name: pilot
   tag: "{{ software.istio.version }}"
   section: istio-system
-  type: gentoo-image-builder
   requires:
   - go
   build:
