@@ -91,7 +91,7 @@ images:
       git clone --depth 1 --single-branch -b {{ software.istio.version }} https://github.com/istio/proxy.git; cd proxy
       echo "build --define tcmalloc=disabled" >> .bazelrc
 
-      cat > <<'EOF'
+      cat > append-MODULE.bazel <<'EOF'
       # rules_java's prebuilt native tools (ijar, singlejar, ...) are glibc-only.
       # Replace the linux_aarch64 tools repo with a stub that symlinks the
       # natively built binaries from /usr/local/bin.
