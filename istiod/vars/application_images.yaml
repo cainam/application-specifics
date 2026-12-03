@@ -141,8 +141,7 @@ images:
 
       local_llvm_repo = use_repo_rule("//bazel:local_llvm.bzl", "local_llvm_repository")
       local_llvm_repo(
-          name = "local_llvm",
-          llvm_root = "/usr/lib/llvm/22",
+          name = "local_llvm"
       )
 
       llvm_minimal_ext = use_extension("@envoy_toolshed//compile:extensions.bzl", "llvm_minimal_extension")
@@ -287,12 +286,9 @@ images:
 
       cat > bazel/local_llvm.bzl <<'EOF'
       """Toolchain root repository assembled from the clang found on the host.
-
-      Use llvm_root / clang only to override the detection.
       """
 
       load("@envoy_toolshed//compile:llvm_minimal.bzl", "render_llvm_repo_build")
-
       _EXTRA_TARGETS = """
 
       filegroup(
@@ -348,17 +344,11 @@ images:
           return dirs
 
       def _impl(rctx):
-          clang = rctx.which(rctx.attr.clang)
-          if not clang:
-              fail("local_llvm: '%s' not found in PATH; put it in PATH or set llvm_root." % rctx.attr.clang)
-          if rctx.attr.llvm_root:
-              root = rctx.path(rctx.attr.llvm_root)
-              clang = root.get_child("bin/clang")
-          else:
-              clang = clang.realpath
-              root = clang.dirname.dirname
-          if not clang.exists:
-              fail("local_llvm: no clang at %s" % clang)
+          found = rctx.which(rctx.attr.clang)
+          if not found:
+              fail("local_llvm: '%s' not found in PATH." % rctx.attr.clang)
+          clang = found.realpath
+          root = clang.dirname.dirname
 
           resource_dir = rctx.path(_run(rctx, [clang, "-print-resource-dir"]))
           major = resource_dir.basename.split(".")[0]
@@ -409,7 +399,6 @@ images:
           environ = ["PATH"],
           attrs = {
               "clang": attr.string(default = "clang"),
-              "llvm_root": attr.string(),
           },
       )
       EOF
@@ -433,7 +422,8 @@ images:
 
       T=$(clang -dumpmachine)
 
-      bazel_options="--verbose_failures --strip=always --config=release   --repo_env=PATH=$PATH --repo_env=JAVA_HOME=/opt/zulu --java_runtime_version=local_jdk --tool_java_runtime_version=local_jdk --extra_toolchains=@@rules_java++toolchains+local_jdk//:runtime_toolchain_definition  --extra_toolchains=@@rules_java++toolchains+local_jdk//:bootstrap_runtime_toolchain_definition  --copt=--target=$T --linkopt=--target=$T --host_copt=--target=$T --host_linkopt=--target=$T --copt=--no-default-config --linkopt=--no-default-config  --host_copt=--no-default-config --host_linkopt=--no-default-config  --copt=-DFLATBUFFERS_LOCALE_INDEPENDENT=0 --conlyopt=-D_LARGEFILE64_SOURCE  --cxxopt=-Wno-error --cxxopt=-Wno-error=sign-compare --host_cxxopt=-Wno-error=sign-compare"
+      bazel_options="--verbose_failures --strip=always --config=release --repo_env=PATH=$PATH --repo_env=JAVA_HOME=/opt/zulu --java_runtime_version=local_jdk --tool_java_runtime_version=local_jdk --extra_toolchains=@@rules_java++toolchains+local_jdk//:runtime_toolchain_definition  --extra_toolchains=@@rules_java++toolchains+local_jdk//:bootstrap_runtime_toolchain_definition  --copt=--target=$T --linkopt=--target=$T --host_copt=--target=$T --host_linkopt=--target=$T --copt=--no-default-config --linkopt=--no-default-config  --host_copt=--no-default-config --host_linkopt=--no-default-config  --copt=-DFLATBUFFERS_LOCALE_INDEPENDENT=0 --conlyopt=-D_LARGEFILE64_SOURCE --cxxopt=-Wno-error=sign-compare --host_cxxopt=-Wno-error=sign-compare"
+      bazel_options="--verbose_failures --strip=always --config=release --repo_env=PATH=$PATH --repo_env=JAVA_HOME=/opt/zulu --copt=--target=$T --linkopt=--target=$T --host_copt=--target=$T --host_linkopt=--target=$T --copt=--no-default-config --linkopt=--no-default-config  --host_copt=--no-default-config --host_linkopt=--no-default-config  --copt=-DFLATBUFFERS_LOCALE_INDEPENDENT=0 --conlyopt=-D_LARGEFILE64_SOURCE --cxxopt=-Wno-error=sign-compare --host_cxxopt=-Wno-error=sign-compare"
 
       until bazel ${BAZEL_STARTUP_ARGS} fetch ${bazel_options}   -- //:envoy; do echo "retry in some seconds..."; sleep 5; done
       bazel ${BAZEL_STARTUP_ARGS} build ${bazel_options} -- //:envoy
