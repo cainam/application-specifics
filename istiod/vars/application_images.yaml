@@ -385,7 +385,8 @@ images:
                   libclang_glob,
                   'glob(["lib/**/libclang.so*", "lib/**/libclang*.dylib", "lib64/**/libclang.so*", "lib64/**/libclang*.dylib"], allow_empty = True)',
               )
-          rctx.file("BUILD.bazel", build + _EXTRA_TARGETS + '\nexports_files(["llvm.bzl"])\n')
+          # rctx.file("BUILD.bazel", build + _EXTRA_TARGETS + '\nexports_files(["llvm.bzl"])\n')
+          rctx.file("BUILD.bazel", build + '\nexports_files(["llvm.bzl"])\n')
           rctx.file("llvm.bzl", """
       LLVM_VERSION = %r
       LLVM_MAJOR = %r
