@@ -21,8 +21,6 @@ images:
       export JAVA_HOME=$ZULU_DIR
       export PATH=$JAVA_HOME/bin:$PATH
 
-      bazel_version=7.7.1
-      bazel_version=8.7.0
       bazel_version=9.3.2
       bazel_version=8.8.1
 
@@ -55,16 +53,16 @@ images:
       export CXXFLAGS="-stdlib=libc++ -fPIC"
       export LDFLAGS="-stdlib=libc++"
       export LIBS="-lc++ -lc++abi"
-      cd /var/tmp
-      git clone --single-branch --depth 1 -b release-77-1 https://github.com/unicode-org/icu.git
-      cd icu/icu4c/source/
-      ./configure $CONFIGURE --enable-static --disable-shared --with-library-bits=64 --disable-samples --disable-tests # --disable-renaming
-      make -j 3 && make install
-      cd /var/tmp
-      curl -OL https://github.com/libevent/libevent/releases/download/release-2.2.1-alpha/libevent-2.2.1-alpha-dev.tar.gz
-      tar xfz libevent-2.2.1-alpha-dev.tar.gz
-      cd libevent-2.2.1-alpha-dev; ./configure $CONFIGURE && make && make install
-      cd /var/tmp
+      #cd /var/tmp
+      #git clone --single-branch --depth 1 -b release-77-1 https://github.com/unicode-org/icu.git
+      #cd icu/icu4c/source/
+      #./configure $CONFIGURE --enable-static --disable-shared --with-library-bits=64 --disable-samples --disable-tests # --disable-renaming
+      #make -j 3 && make install
+      #cd /var/tmp
+      #curl -OL https://github.com/libevent/libevent/releases/download/release-2.2.1-alpha/libevent-2.2.1-alpha-dev.tar.gz
+      #tar xfz libevent-2.2.1-alpha-dev.tar.gz
+      #cd libevent-2.2.1-alpha-dev; ./configure $CONFIGURE && make && make install
+      #cd /var/tmp
 
 - name: envoy
   section: local
@@ -289,24 +287,6 @@ images:
       """
 
       load("@envoy_toolshed//compile:llvm_minimal.bzl", "render_llvm_repo_build")
-      _EXTRA_TARGETS = """
-
-      filegroup(
-          name = "libclang_cpp",
-          srcs = glob(["lib/**/libclang-cpp.so*", "lib64/**/libclang-cpp.so*"], allow_empty = True),
-      )
-
-      filegroup(
-          name = "libllvm",
-          srcs = glob(["lib/**/libLLVM.so*", "lib64/**/libLLVM.so*"], allow_empty = True),
-      )
-
-      cc_library(
-          name = "clang_tooling_headers",
-          hdrs = glob(["include/clang/**", "include/clang-c/**", "include/llvm/**", "include/llvm-c/**"], allow_empty = True),
-          includes = ["include"],
-      )
-      """
 
       _LIBS = ["libc++.a", "libc++abi.a", "libunwind.a", "libc++.so", "libc++abi.so", "libunwind.so"]
 
@@ -385,7 +365,6 @@ images:
                   libclang_glob,
                   'glob(["lib/**/libclang.so*", "lib/**/libclang*.dylib", "lib64/**/libclang.so*", "lib64/**/libclang*.dylib"], allow_empty = True)',
               )
-          # rctx.file("BUILD.bazel", build + _EXTRA_TARGETS + '\nexports_files(["llvm.bzl"])\n')
           rctx.file("BUILD.bazel", build + '\nexports_files(["llvm.bzl"])\n')
           rctx.file("llvm.bzl", """
       LLVM_VERSION = %r
@@ -409,21 +388,14 @@ images:
       export BAZEL_STARTUP_ARGS="--output_user_root=${BAZEL_CACHE_DIR}"
       cp -dp MODULE.bazel MODULE.bazel.org
 
-      #patch -p1 < local_llvm_musl.patch
       sed  -i -e '/archive_override(/ { N; /module_name = "envoy_api",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' api/bazel/BUILD bazel/BUILD 2>/dev/null || true","touch andi1"],' -e '}' MODULE.bazel
-      #sed  -i -e '/archive_override(/ { N; /module_name = "envoy",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' bazel/BUILD api/bazel/BUILD","touch andi2"],' -e '}' MODULE.bazel
       sed  -i -e '/archive_override(/ { N; /module_name = "envoy",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' bazel/BUILD api/bazel/BUILD","touch andi2","""sed -i '\''s|@envoy_toolshed//v8:wee8",|@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression",|'\'' bazel/BUILD""","test $(grep -c '\''@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression'\'' bazel/BUILD) -eq 5"],' -e '}' MODULE.bazel
-
       sed -i -e 's#sysroot_ext =#host_sysroot_repo = use_repo_rule("//bazel:host_sysroot.bzl", "host_sysroot")\nhost_sysroot_repo(name = "host_sysroot")\n\nsysroot_ext =#' -e '/^sysroot_ext\.setup/,/^)/d'  -e '/^use_repo(sysroot_ext/d' -e 's/istio_sysroot_linux_amd64/host_sysroot/' -e 's/istio_sysroot_linux_arm64/host_sysroot/'  MODULE.bazel
-
 
       cat append-MODULE.bazel >> MODULE.bazel
 
-      #bazel --output_user_root=/tmp/bazel build --config=release --sandbox_debug  --repo_env=JAVA_HOME=/opt/zulu --java_runtime_version=local_jdk --tool_java_runtime_version=local_jdk --extra_toolchains=@@rules_java++toolchains+local_jdk//:runtime_toolchain_definition  --extra_toolchains=@@rules_java++toolchains+local_jdk//:bootstrap_runtime_toolchain_definition  -- //:envoy
-
       T=$(clang -dumpmachine)
 
-      bazel_options="--verbose_failures --strip=always --config=release --repo_env=PATH=$PATH --repo_env=JAVA_HOME=/opt/zulu --java_runtime_version=local_jdk --tool_java_runtime_version=local_jdk --extra_toolchains=@@rules_java++toolchains+local_jdk//:runtime_toolchain_definition  --extra_toolchains=@@rules_java++toolchains+local_jdk//:bootstrap_runtime_toolchain_definition  --copt=--target=$T --linkopt=--target=$T --host_copt=--target=$T --host_linkopt=--target=$T --copt=--no-default-config --linkopt=--no-default-config  --host_copt=--no-default-config --host_linkopt=--no-default-config  --copt=-DFLATBUFFERS_LOCALE_INDEPENDENT=0 --conlyopt=-D_LARGEFILE64_SOURCE --cxxopt=-Wno-error=sign-compare --host_cxxopt=-Wno-error=sign-compare"
       bazel_options="--verbose_failures --strip=always --config=release --repo_env=PATH=$PATH --repo_env=JAVA_HOME=/opt/zulu --copt=--target=$T --linkopt=--target=$T --host_copt=--target=$T --host_linkopt=--target=$T --copt=--no-default-config --linkopt=--no-default-config  --host_copt=--no-default-config --host_linkopt=--no-default-config  --copt=-DFLATBUFFERS_LOCALE_INDEPENDENT=0 --conlyopt=-D_LARGEFILE64_SOURCE --cxxopt=-Wno-error=sign-compare --host_cxxopt=-Wno-error=sign-compare"
 
       until bazel ${BAZEL_STARTUP_ARGS} fetch ${bazel_options}   -- //:envoy; do echo "retry in some seconds..."; sleep 5; done
