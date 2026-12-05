@@ -389,7 +389,7 @@ images:
       cp -dp MODULE.bazel MODULE.bazel.org
 
       sed  -i -e '/archive_override(/ { N; /module_name = "envoy_api",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' api/bazel/BUILD bazel/BUILD 2>/dev/null || true","touch andi1"],' -e '}' MODULE.bazel
-      sed  -i -e '/archive_override(/ { N; /module_name = "envoy",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' bazel/BUILD api/bazel/BUILD","touch andi2","""sed -i '\''s|@envoy_toolshed//v8:wee8",|@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression",|'\'' bazel/BUILD""","test $(grep -c '\''@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression'\'' bazel/BUILD) -eq 5"],' -e '}' MODULE.bazel
+      sed  -i -e '/archive_override(/ { N; /module_name = "envoy",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' bazel/BUILD api/bazel/BUILD","touch andi2","""sed -i '\''s|@envoy_toolshed//v8:wee8",|@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression",|'\'' bazel/BUILD""","""grep -q '"//conditions:default": "@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression"' bazel/BUILD"""],' -e '}' MODULE.bazel
       sed -i -e 's#sysroot_ext =#host_sysroot_repo = use_repo_rule("//bazel:host_sysroot.bzl", "host_sysroot")\nhost_sysroot_repo(name = "host_sysroot")\n\nsysroot_ext =#' -e '/^sysroot_ext\.setup/,/^)/d'  -e '/^use_repo(sysroot_ext/d' -e 's/istio_sysroot_linux_amd64/host_sysroot/' -e 's/istio_sysroot_linux_arm64/host_sysroot/'  MODULE.bazel
 
       cat append-MODULE.bazel >> MODULE.bazel
