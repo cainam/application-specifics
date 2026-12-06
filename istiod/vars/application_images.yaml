@@ -45,7 +45,7 @@ images:
   build:
     packages: app-arch/zip
     configure_builder: |
-      emerge llvm-core/clang llvm-runtimes/libcxx llvm-core/lld dev-util/claude-code app-misc/jq app-shells/bash dev-python/pip
+      emerge llvm-core/clang llvm-runtimes/libcxx llvm-runtimes/libunwind llvm-core/lld dev-util/claude-code app-misc/jq app-shells/bash dev-python/pip
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):$PATH
       export CC=clang
       export CXX=clang++
@@ -63,6 +63,16 @@ images:
       #tar xfz libevent-2.2.1-alpha-dev.tar.gz
       #cd libevent-2.2.1-alpha-dev; ./configure $CONFIGURE && make && make install
       #cd /var/tmp
+      export JAVA_HOME=/opt/zulu
+      export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):${JAVA_HOME}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      cd /bazel
+      bazel --output_user_root=/tmp/bazel-src query 'kind(cc_binary, //third_party/ijar/... + //src/tools/singlejar/...)'
+      bazel --output_user_root=/tmp/bazel-src build -c opt \
+        //third_party/ijar:ijar //third_party/ijar:zipper //src/tools/singlejar:singlejar_local
+      B=$(bazel --output_user_root=/tmp/bazel-src info bazel-bin -c opt)
+      install -m 755 $B/third_party/ijar/ijar $B/third_party/ijar/zipper $B/src/tools/singlejar/singlejar_local /usr/local/bin/
+      rm -rf /tmp/bazel-src/
+      cd /var/tmp; rm -rf * /root/.cache
 
 - name: envoy
   section: local
@@ -77,14 +87,14 @@ images:
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):${JAVA_HOME}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       export CC=$(which clang)
 
-      cd /bazel
-      bazel --output_user_root=/tmp/bazel-src query 'kind(cc_binary, //third_party/ijar/... + //src/tools/singlejar/...)'
-      bazel --output_user_root=/tmp/bazel-src build -c opt \
-        //third_party/ijar:ijar //third_party/ijar:zipper //src/tools/singlejar:singlejar_local
-      B=$(bazel --output_user_root=/tmp/bazel-src info bazel-bin -c opt)
-      install -m 755 $B/third_party/ijar/ijar $B/third_party/ijar/zipper $B/src/tools/singlejar/singlejar_local /usr/local/bin/
-      rm -rf /tmp/bazel-src/
-      cd /var/tmp; rm -rf * /root/.cache
+      #cd /bazel
+      #bazel --output_user_root=/tmp/bazel-src query 'kind(cc_binary, //third_party/ijar/... + //src/tools/singlejar/...)'
+      #bazel --output_user_root=/tmp/bazel-src build -c opt \
+      #  //third_party/ijar:ijar //third_party/ijar:zipper //src/tools/singlejar:singlejar_local
+      #B=$(bazel --output_user_root=/tmp/bazel-src info bazel-bin -c opt)
+      #install -m 755 $B/third_party/ijar/ijar $B/third_party/ijar/zipper $B/src/tools/singlejar/singlejar_local /usr/local/bin/
+      #rm -rf /tmp/bazel-src/
+      #cd /var/tmp; rm -rf * /root/.cache
 
       git clone --depth 1 --single-branch -b {{ software.istio.version }} https://github.com/istio/proxy.git; cd proxy
       echo "build --define tcmalloc=disabled" >> .bazelrc
@@ -94,15 +104,10 @@ images:
       # Replace the linux_aarch64 tools repo with a stub that symlinks the
       # natively built binaries from /usr/local/bin.
       bazel_dep(name = "rules_java", version = "9.9.0")
-
       java_toolchains = use_extension("@rules_java//java:extensions.bzl", "toolchains")
-
       host_java_tools_repo = use_repo_rule("//bazel:host_java_tools.bzl", "host_java_tools")
-
       host_java_tools_repo(name = "host_java_tools_linux_aarch64")
-
       host_jdk_repo = use_repo_rule("//bazel:host_jdk.bzl", "host_jdk")
-
       host_jdk_repo(name = "host_jdk", jdk_home = "/opt/zulu")
 
       override_repo(
@@ -111,10 +116,12 @@ images:
           remotejdk25_linux_aarch64 = "host_jdk",
       )
 
+      # Local (musl) python instead of the hermetic glibc one.
       local_runtime_repo = use_repo_rule(
           "@rules_python//python/local_toolchains:repos.bzl",
           "local_runtime_repo",
       )
+
       local_runtime_toolchains_repo = use_repo_rule(
           "@rules_python//python/local_toolchains:repos.bzl",
           "local_runtime_toolchains_repo",
@@ -136,15 +143,16 @@ images:
 
       register_toolchains("@local_python_toolchains//:all")
 
-
+      # Local clang/libc++ (found via PATH, needs --repo_env=PATH) instead of the
+      # hermetic glibc llvm_minimal_* repos created by llvm_toolchain_alias_extension.
       local_llvm_repo = use_repo_rule("//bazel:local_llvm.bzl", "local_llvm_repository")
-      local_llvm_repo(
-          name = "local_llvm"
-      )
 
-      llvm_minimal_ext = use_extension("@envoy_toolshed//compile:extensions.bzl", "llvm_minimal_extension")
+      local_llvm_repo(name = "local_llvm")
+
+      llvm_alias_ext = use_extension("@envoy_toolshed//compile:extensions.bzl", "llvm_toolchain_alias_extension")
+
       override_repo(
-          llvm_minimal_ext,
+          llvm_alias_ext,
           llvm_minimal_linux_arm64 = "local_llvm",
           llvm_minimal_linux_x64 = "local_llvm",
           llvm_minimal_macos_arm64 = "local_llvm",
@@ -267,17 +275,28 @@ images:
       EOF
 
       cat > bazel/host_sysroot.bzl <<'EOF'
-      def _impl(ctx):
-          for d in ["usr/include", "usr/lib", "lib"]:
-              if ctx.path("/" + d).exists:
-                  ctx.symlink("/" + d, d)
-          ctx.file("BUILD.bazel", """
+      """Sysroot repository backed by the host's own headers and libraries (musl).
+
+      The label the toolchain uses for the sysroot differs between versions:
+        @repo//:sysroot   -> sysroot directory is the repo root
+        @repo//sysroot    -> sysroot directory is <repo>/sysroot
+      The same content is provided at both places so either label works.
+      """
+
+      _BUILD = """
       filegroup(
           name = "sysroot",
           srcs = glob(["usr/include/**", "usr/lib/**", "lib/**"], allow_empty = True),
           visibility = ["//visibility:public"],
       )
-      """)
+      """
+
+      def _impl(ctx):
+          for prefix in ["", "sysroot/"]:
+              for d in ["usr/include", "usr/lib", "lib"]:
+                  if ctx.path("/" + d).exists:
+                      ctx.symlink("/" + d, prefix + d)
+              ctx.file(prefix + "BUILD.bazel", _BUILD)
 
       host_sysroot = repository_rule(implementation = _impl, local = True)
       EOF
