@@ -46,7 +46,7 @@ images:
     packages: app-arch/zip
     configure_builder: |
       echo 'llvm-runtimes/libunwind static-libs' > /etc/portage/package.use/llvm-libunwind
-      emerge llvm-core/clang llvm-runtimes/libcxx llvm-runtimes/libunwind llvm-core/lld dev-util/claude-code app-misc/jq app-shells/bash dev-python/pip
+      MAKEOPTS="-j2" emerge llvm-core/clang llvm-runtimes/libcxx llvm-runtimes/libunwind llvm-core/lld dev-util/claude-code app-misc/jq app-shells/bash dev-python/pip
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):$PATH
       export CC=clang
       export CXX=clang++
@@ -88,18 +88,46 @@ images:
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):${JAVA_HOME}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       export CC=$(which clang)
 
-      #cd /bazel
-      #bazel --output_user_root=/tmp/bazel-src query 'kind(cc_binary, //third_party/ijar/... + //src/tools/singlejar/...)'
-      #bazel --output_user_root=/tmp/bazel-src build -c opt \
-      #  //third_party/ijar:ijar //third_party/ijar:zipper //src/tools/singlejar:singlejar_local
-      #B=$(bazel --output_user_root=/tmp/bazel-src info bazel-bin -c opt)
-      #install -m 755 $B/third_party/ijar/ijar $B/third_party/ijar/zipper $B/src/tools/singlejar/singlejar_local /usr/local/bin/
-      #rm -rf /tmp/bazel-src/
-      #cd /var/tmp; rm -rf * /root/.cache
-
       git clone --depth 1 --single-branch -b {{ software.istio.version }} https://github.com/istio/proxy.git; cd proxy
       echo "build --define tcmalloc=disabled" >> .bazelrc
 
+      # configure extensions to use
+      F=bazel/extension_config/extensions_build_config.bzl
+
+      # Keep patterns: extended regex over the extension keys (edit this to keep more)
+      KEEP='^envoy\.(access_loggers\.(file|stdout|stderr)|clusters\.(eds|static|strict_dns|logical_dns|original_dst|dns)|compression\.(gzip|brotli|zstd)\.|filters\.http\.(compressor|cors|fault|grpc_stats|lua|router)|filters\.listener\.(tls_inspector|http_inspector|original_dst|proxy_protocol)|filters\.network\.(http_connection_manager|tcp_proxy|direct_response)|resource_monitors\.downstream_connections|retry_(host_predicates|priorities)\.|transport_sockets\.(raw_buffer|tls)|tls\.cert_validator\.spiffe|upstreams\.http\.(http|tcp)|http\.(original_ip_detection|stateful_header_formatters|header_validators)\.|config_subscription\.|load_balancing_policies\.(least_request|random|round_robin|maglev|ring_hash|subset|cluster_provided|override_host)|formatter\.(metadata|req_without_query)|network\.dns_resolver\.cares|key_value\.file_based|udp_packet_writer\.|quic\.|matching\.(matchers\.(consistent_hashing|ip)|custom_matchers\.|actions\.format_string|inputs\.(application_protocol|destination_ip|destination_port|source_ip|source_port|direct_source_ip|source_type|server_name|transport_protocol)$))'
+
+      # all core keys, deduplicated, from the ENVOY_EXTENSIONS section only
+      sed -n '/^ENVOY_EXTENSIONS = {/,/^ENVOY_CONTRIB_EXTENSIONS = {/p' $F \
+        | grep -o '^ *"envoy[^"]*"' | tr -d ' "' | awk '!s[$0]++' > /tmp/core_keys.txt
+
+      # new disabled block = every core key that does NOT match KEEP
+      { echo 'ISTIO_DISABLED_EXTENSIONS = ['
+        grep -vE "$KEEP" /tmp/core_keys.txt | sed 's/.*/    "&",/'
+        echo ']'; } > /tmp/disabled_block.txt
+
+      # replace the old block, whatever it contains
+      sed -i -e '/^ISTIO_DISABLED_EXTENSIONS = \[/,/^\]/{' \
+            -e '/^\]/r /tmp/disabled_block.txt' -e 'd' -e '}' $F
+
+      echo "kept: $(grep -cE "$KEEP" /tmp/core_keys.txt)  disabled: $(grep -vcE "$KEEP" /tmp/core_keys.txt)"
+
+      CONTRIB_REMOVE="
+      envoy.filters.http.golang
+      envoy.filters.network.golang
+      envoy.filters.network.mysql_proxy
+      envoy.filters.network.postgres_proxy
+      envoy.filters.network.sip_proxy
+      envoy.filters.sip.router
+      envoy.load_balancing_policies.peak_ewma
+      envoy.filters.http.peak_ewma
+      "
+
+      for k in $CONTRIB_REMOVE; do
+        sed -i "/^ISTIO_ENABLED_CONTRIB_EXTENSIONS = \[/,/^\]/{/^[[:space:]]*\"$k\",[[:space:]]*\$/d}" $F
+      done
+
+      sed -n '/^ISTIO_ENABLED_CONTRIB_EXTENSIONS/,/^\]/p' $F
       cat > append-MODULE.bazel <<'EOF'
       # rules_java's prebuilt native tools (ijar, singlejar, ...) are glibc-only.
       # Replace the linux_aarch64 tools repo with a stub that symlinks the
