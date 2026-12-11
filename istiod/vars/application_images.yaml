@@ -45,7 +45,9 @@ images:
     packages: app-arch/zip
     configure_builder: |
       echo 'llvm-runtimes/libunwind static-libs' > /etc/portage/package.use/llvm-libunwind
-      echo 'LLVM_TARGETS="AArch64 BPF"' >> /etc/portage/make.conf
+      echo 'LLVM_TARGETS="-*AArch64 BPF"' >> /etc/portage/make.conf
+      cat /etc/portage/make.conf
+      portageq envvar LLVM_TARGETS
       emerge llvm-core/clang llvm-runtimes/libcxx llvm-runtimes/libunwind llvm-core/lld dev-util/claude-code app-misc/jq app-shells/bash dev-python/pip
 
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):$PATH
