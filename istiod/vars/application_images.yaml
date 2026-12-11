@@ -48,6 +48,7 @@ images:
       echo 'llvm-runtimes/libunwind static-libs' > /etc/portage/package.use/llvm-libunwind
       echo -e 'llvm-core/llvm llvm_targets_AArch64 llvm_targets_BPF\nllvm-core/clang llvm_targets_AArch64 llvm_targets_BPF' > /etc/portage/package.use/llvm
       emerge llvm-core/clang llvm-runtimes/libcxx llvm-runtimes/libunwind llvm-core/lld dev-util/claude-code app-misc/jq app-shells/bash dev-python/pip
+
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):$PATH
       export CC=clang
       export CXX=clang++
