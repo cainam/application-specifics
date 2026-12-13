@@ -29,6 +29,7 @@ images:
       curl -L -O https://github.com/bazelbuild/bazel/releases/download/$bazel_version/$bazel_dist
       unzip -q $bazel_dist
       #curl https://gitlab.alpinelinux.org/alpine/aports/-/raw/master/testing/bazel7/0001-off64t-fix.patch?ref_type=heads -O
+      # bazel 7: curl https://gitlab.alpinelinux.org/alpine/aports/-/raw/master/testing/bazel7/0001-off64t-fix.patch?ref_type=heads -O
       # bazel 8: curl https://gitlab.alpinelinux.org/alpine/aports/-/raw/master/testing/bazel8/0001-off64t-fix.patch?ref_type=heads -O
       curl https://gitlab.alpinelinux.org/alpine/aports/-/raw/master/testing/bazel/0001-off64t-fix.patch?ref_type=heads -O
       patch -p1 < 0001-off64t-fix.patch || true
@@ -45,15 +46,7 @@ images:
     packages: app-arch/zip
     configure_builder: |
       echo 'llvm-runtimes/libunwind static-libs' > /etc/portage/package.use/llvm-libunwind
-      LLVM_TARGETS='-llvm_targets_AMDGPU -llvm_targets_ARC -llvm_targets_ARM -llvm_targets_AVR -llvm_targets_CSKY -llvm_targets_DirectX -llvm_targets_Hexagon -llvm_targets_Lanai -llvm_targets_LoongArch -llvm_targets_M68k -llvm_targets_MSP430 -llvm_targets_Mips -llvm_targets_NVPTX -llvm_targets_PowerPC -llvm_targets_RISCV -llvm_targets_SPIRV -llvm_targets_Sparc -llvm_targets_SystemZ -llvm_targets_VE -llvm_targets_WebAssembly -llvm_targets_X86 -llvm_targets_XCore -llvm_targets_Xtensa'
-      for pkg in llvm-core/llvm llvm-core/lld llvm-core/clang; do echo "${pkg} ${LLVM_TARGETS}" >> /etc/portage/profile/package.use.force/llvm; done
-      cat /etc/portage/profile/package.use.force/llvm
-
-      echo 'LLVM_TARGETS="-* AArch64 BPF"' >> /etc/portage/make.conf
-      cat /etc/portage/make.conf
-      portageq envvar LLVM_TARGETS
       emerge llvm-core/clang llvm-runtimes/libcxx llvm-runtimes/libunwind llvm-core/lld dev-util/claude-code app-misc/jq app-shells/bash dev-python/pip
-
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):$PATH
       export CC=clang
       export CXX=clang++
@@ -119,16 +112,14 @@ images:
 
       echo "kept: $(grep -cE "$KEEP" /tmp/core_keys.txt)  disabled: $(grep -vcE "$KEEP" /tmp/core_keys.txt)"
 
-      CONTRIB_REMOVE="
-      envoy.filters.http.golang
+      CONTRIB_REMOVE="envoy.filters.http.golang
       envoy.filters.network.golang
       envoy.filters.network.mysql_proxy
       envoy.filters.network.postgres_proxy
       envoy.filters.network.sip_proxy
       envoy.filters.sip.router
       envoy.load_balancing_policies.peak_ewma
-      envoy.filters.http.peak_ewma
-      "
+      envoy.filters.http.peak_ewma"
 
       for k in $CONTRIB_REMOVE; do
         sed -i "/^ISTIO_ENABLED_CONTRIB_EXTENSIONS = \[/,/^\]/{/^[[:space:]]*\"$k\",[[:space:]]*\$/d}" $F
@@ -395,6 +386,7 @@ images:
           # clang resource dir (builtin headers, compiler-rt) under the name the toolchain expects.
           _link(rctx, resource_dir, "lib/clang/" + major)
 
+
           # libc++ headers, exactly where this clang looks for them.
           for d in _libcxx_include_dirs(rctx, clang):
               p = rctx.path(d)
@@ -442,9 +434,14 @@ images:
       mkdir -p "$BAZEL_CACHE_DIR"
       export BAZEL_STARTUP_ARGS="--output_user_root=${BAZEL_CACHE_DIR}"
       cp -dp MODULE.bazel MODULE.bazel.org
+      clang --version | head -1 | sed -E 's/.*version ([0-9][0-9.]*).*/\1/' > /tmp/llvm_host_version
+      cat > /tmp/patch_llvm_version.sh <<'EOF'
+      sed -i "s/llvm_version = \"[0-9][0-9.]*\"/llvm_version = \"$(cat /tmp/llvm_host_version)\"/" MODULE.bazel
+      grep -q "llvm_version = \"$(cat /tmp/llvm_host_version)\"" MODULE.bazel
+      EOF
 
-      sed  -i -e '/archive_override(/ { N; /module_name = "envoy_api",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' api/bazel/BUILD bazel/BUILD 2>/dev/null || true","touch andi1"],' -e '}' MODULE.bazel
-      sed  -i -e '/archive_override(/ { N; /module_name = "envoy",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' bazel/BUILD api/bazel/BUILD","touch andi2","""sed -i '\''s|@envoy_toolshed//v8:wee8",|@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression",|'\'' bazel/BUILD""","""grep -q '\''"//conditions:default": "@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression"'\'' bazel/BUILD"""],' -e '}' MODULE.bazel
+      sed  -i -e '/archive_override(/ { N; /module_name = "envoy_api",/ a\    patch_cmds = ["sh /tmp/patch_llvm_version.sh", "sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' api/bazel/BUILD bazel/BUILD 2>/dev/null || true""],' -e '}' MODULE.bazel
+      sed  -i -e '/archive_override(/ { N; /module_name = "envoy",/ a\    patch_cmds = ["sed -i '\''/--sun-misc-unsafe-memory-access=allow/d'\'' bazel/BUILD api/bazel/BUILD","""sed -i '\''s|@envoy_toolshed//v8:wee8",|@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression",|'\'' bazel/BUILD""","""grep -q '\''"//conditions:default": "@proxy-wasm-cpp-host//bazel:wee8_no_pointer_compression"'\'' bazel/BUILD"""],' -e '}' MODULE.bazel
       sed -i -e 's#sysroot_ext =#host_sysroot_repo = use_repo_rule("//bazel:host_sysroot.bzl", "host_sysroot")\nhost_sysroot_repo(name = "host_sysroot")\n\nsysroot_ext =#' -e '/^sysroot_ext\.setup/,/^)/d'  -e '/^use_repo(sysroot_ext/d' -e 's/istio_sysroot_linux_amd64/host_sysroot/' -e 's/istio_sysroot_linux_arm64/host_sysroot/'  MODULE.bazel
 
       cat append-MODULE.bazel >> MODULE.bazel
