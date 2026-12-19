@@ -23,6 +23,8 @@ spec:
           - -c
           - |
             set -x
+            ls -dl {{ kustom.dataPath }}/
+            ls -l {{ kustom.dataPath }}/
             ls -dl {{ kustom.dataPath }}/data
             ls -l {{ kustom.dataPath }}/data
             mkdir -p {{ kustom.dataPath }}/data
