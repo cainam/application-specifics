@@ -5,7 +5,7 @@ metadata:
 spec:
   clusterIP: None  # Required for stable DNS with StatefulSets
   selector:
-    app: postgres
+    app: {{ kustom.name }}
   ports:
     - port: {{ application_playbooks[application.key].vars.service_port }}
       targetPort: {{ application_playbooks[application.key].vars.service_port }}
