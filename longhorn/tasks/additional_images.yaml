@@ -39,7 +39,7 @@
     changed_when: false
   delegate_to: localhost
 
-- name: "Build image list for {{ var_additional_images }}"
+- name: "Build image list"
   set_fact:
     temp_img_list: "{{ temp_img_list|default([])  + [ {
         'name': (item.split('/')[-1]).split(':') | first,

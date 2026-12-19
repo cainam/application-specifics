@@ -26,7 +26,7 @@
     is_major_upgrade: "{{ major_upgrade_result.stdout | bool }}"
     pg_next: "{{ software.postgresql.version|string|split('.')|first|int }}"
 
-- name: "set var {{ var_additional_images }}"
+- name: "determine images"
   set_fact:
     temp_img_list: "{{ 
       [{
