@@ -23,9 +23,11 @@ spec:
           - -c
           - |
             set -x
-            mkdir -p {{ kustom.dataPath }}/data;
-            chmod 700 {{ kustom.dataPath }}/data;
-            chown -R postgres:postgres  {{ kustom.dataPath }};
+            ls -dl {{ kustom.dataPath }}/data
+            ls -l {{ kustom.dataPath }}/data
+            mkdir -p {{ kustom.dataPath }}/data
+            chmod 700 {{ kustom.dataPath }}/data
+            chown -R postgres:postgres  {{ kustom.dataPath }}
             su $(getent passwd {{ kustom.runAs }} | cut -d : -f 1) -c initdb || true
             su $(getent passwd {{ kustom.runAs }} | cut -d : -f 1) -c "pg_ctl start" || true
             su $(getent passwd {{ kustom.runAs }} | cut -d : -f 1) -c "psql -U postgres -c \"CREATE USER ${POSTGRES_USER} WITH PASSWORD '${POSTGRES_PASSWORD}';\"" || true
@@ -33,6 +35,7 @@ spec:
             su $(getent passwd {{ kustom.runAs }} | cut -d : -f 1) -c "pg_ctl stop" || true
         securityContext:
           runAsUser: 0
+          runAsGroup: {{ kustom.security.fsGroup }}
         env:
         - name: PGDATA
           value: {{ kustom.dataPath }}/data
@@ -87,6 +90,8 @@ spec:
         - name: config
           mountPath: {{ kustom.confPath }}
           readOnly: false
+      securityContext:
+        fsGroup: {{ kustom.security.fsGroup }}
       volumes:
       - name: config
         configMap:
