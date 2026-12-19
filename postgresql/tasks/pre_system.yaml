@@ -1,0 +1,15 @@
+- name: set service_name var
+  set_fact:
+    applications: >-
+        {{ applications | combine({
+             k8s_namespace.key: {
+               application.key: {
+                 'vars': {
+                   'expose': {
+                     'service_name': application.key,
+                   }
+                 }
+               }
+             }
+           }, recursive=True) }}
+

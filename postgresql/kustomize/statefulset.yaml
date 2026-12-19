@@ -1,17 +1,17 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: postgres
+  name: {{ kustom.name }}
 spec:
-  serviceName: "postgres"
+  serviceName: {{ kustom.name }}
   replicas: 1
   selector:
     matchLabels:
-      app: postgres
+      app: {{ kustom.name }}
   template:
     metadata:
       labels:
-        app: postgres
+        app: {{ kustom.name }}
       annotations:
         redeploy-timestamp: "{{ lookup('pipe', 'date +%s') }}"
     spec:
@@ -90,7 +90,7 @@ spec:
       volumes:
       - name: config
         configMap:
-          name: postgres
+          name: {{ kustom.name }}
           items:
           - key: pg_hba.conf
             path: pg_hba.conf

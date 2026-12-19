@@ -1,9 +1,9 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: postgres
+  name: {{ kustom.name }}
   labels:
-    app: postgres
+    app: {{ kustom.name }}
 data:
   postgresql.conf: listen_addresses='*'
   pg_hba.conf: |
