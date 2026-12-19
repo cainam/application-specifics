@@ -30,7 +30,7 @@
       msg: "service_port: {{ application_playbooks[provider].vars.service_port }}"
 
   - name: "{{ __my_title_prefix }}map postgresql port to localhost" # hardcoded port to be replaced ! stdbuf to avoid buffering
-    shell: kubectl port-forward service/"{{ application.value.vars.provider.service_name }}" -n db :"{{ application_playbooks[provider].vars.service_port }}" | stdbuf -o0 sed -e 's/^.*://g' -e 's/\s\+.*$//g' > "{{ pf_tmp.path }}"
+    shell: kubectl port-forward service/"{{ application.value.vars.providers[provider].service_name }}" -n db :"{{ application_playbooks[provider].vars.service_port }}" | stdbuf -o0 sed -e 's/^.*://g' -e 's/\s\+.*$//g' > "{{ pf_tmp.path }}"
     async: 120
     poll: 0
     register: port_forwarder
