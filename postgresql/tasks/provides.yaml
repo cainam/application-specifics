@@ -24,7 +24,7 @@
     register: pf_tmp
   
   - debug:
-      msg: "service_name: {{ application.value.vars.provider.service_name }}"
+      msg: "service_name: {{ application.value.vars.provider[provider].service_name }}"
 
   - debug:
       msg: "service_port: {{ application_playbooks[provider].vars.service_port }}"
