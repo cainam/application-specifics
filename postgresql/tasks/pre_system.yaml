@@ -7,6 +7,8 @@
                  'vars': {
                    'expose': {
                      'service_name': application.key,
+                     'service_namespace': k8s_namespace.key,
+                     'service_port': application.vars.service_port|default(5432),
                    }
                  }
                }

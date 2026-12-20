@@ -78,7 +78,7 @@ spec:
       - command:
         - sh
         - -c
-        - until pg_isready -h postgres.db -p 5432;do echo waiting for database; sleep
+        - until pg_isready -h {{ application.value.vars.providers.postgresql.service_name }}.{{ application.value.vars.providers.postgresql.service_namespace }} -p {{ application.value.vars.providers.postgresql.service_port }};do echo waiting for database; sleep
           2; done;
         image: "db/postgresql:{{ software['postgresql'].version }}"
         name: waitdb
