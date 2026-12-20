@@ -34,8 +34,8 @@ spec:
               chmod 700 $PGDATA
               initdb -D $PGDATA
               pg_ctl start
-              psql -U postgres -c "CREATE USER ${POSTGRES_USER} WITH PASSWORD '${POSTGRES_PASSWORD}';" 
-              psql -U postgres -c "ALTER USER ${POSTGRES_USER} WITH SUPERUSER;" 
+              psql -U $(id -u) -c "CREATE USER ${POSTGRES_USER} WITH PASSWORD '${POSTGRES_PASSWORD}';" 
+              psql -U $(id -u) -c "ALTER USER ${POSTGRES_USER} WITH SUPERUSER;" 
               pg_ctl stop
             fi
         env:
