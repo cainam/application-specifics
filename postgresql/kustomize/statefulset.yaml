@@ -26,9 +26,6 @@ spec:
           - -c
           - |
             set -x
-            rm -rf $PGDATA/
-            id
-            ls -Rl {{ kustom.dataPath }}
             if [ ! -s "$PGDATA/PG_VERSION" ]; then
               mkdir -p $PGDATA
               chmod 700 $PGDATA
@@ -38,7 +35,6 @@ spec:
               psql -U $(id -u) -c "ALTER USER ${POSTGRES_USER} WITH SUPERUSER;" 
               pg_ctl stop
             fi
-            ls -Rl {{ kustom.dataPath }}
         env:
         - name: PGDATA
           value: {{ kustom.dataPath }}/data
@@ -101,8 +97,6 @@ spec:
           mountPath: {{ kustom.confPath }}
           readOnly: false
       securityContext:
-        runAsUser: {{ kustom.runAs }}
-        runAsGroup: {{ kustom.security.fsGroup }}
         fsGroup: {{ kustom.security.fsGroup }}
       volumes:
       - name: run
