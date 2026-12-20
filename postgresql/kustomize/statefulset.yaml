@@ -23,7 +23,7 @@ spec:
           - -c
           - |
             set -x
-            rm -rf $PGDATA/data
+            rm -rf $PGDATA/
             id
             ls -dl {{ kustom.dataPath }}
             ls -l {{ kustom.dataPath }}
@@ -31,6 +31,7 @@ spec:
             ls -l $PGDATA/
             if [ ! -s "$PGDATA/PG_VERSION" ]; then
               mkdir -p $PGDATA
+              chmod 700 $PGDATA
               initdb -D $PGDATA
               pg_ctl start
               psql -U postgres -c "CREATE USER ${POSTGRES_USER} WITH PASSWORD '${POSTGRES_PASSWORD}';" 
