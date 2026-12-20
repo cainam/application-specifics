@@ -41,6 +41,8 @@ spec:
         env:
         - name: PGDATA
           value: {{ kustom.dataPath }}/data
+        - name: PGDATABASE
+          value: postgres
         - name: POSTGRES_USER
           valueFrom:
             secretKeyRef:
