@@ -7,5 +7,6 @@ spec:
   selector:
     app: {{ kustom.name }}
   ports:
-    - port: {{ application_playbooks[application.key].vars.service_port }}
-      targetPort: {{ application_playbooks[application.key].vars.service_port }}
+    - port: {{ kustom.vars.service_port|default(5432) }}
+      targetPort: {{ kustom.vars.service_port|default(5432) }}
+

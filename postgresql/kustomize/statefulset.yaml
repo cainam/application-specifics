@@ -71,7 +71,7 @@ spec:
         - -c
         - hba_file={{ kustom.confPath }}/pg_hba.conf
         ports:
-        - containerPort: 5432
+        - containerPort: {{ kustom.vars.service_port | default(5432) }}
         lifecycle:
           preStop:
             exec:
