@@ -27,7 +27,6 @@ spec:
           - -c
           - |
             set -x
-            rm -rf $PGDATA
             if [ ! -s "$PGDATA/PG_VERSION" ]; then
               mkdir -p $PGDATA
               chmod 700 $PGDATA
