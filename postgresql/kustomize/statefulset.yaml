@@ -28,7 +28,6 @@ spec:
           - -c
           - |
             set -x
-            rm -rf $PGDATA
             id
             if [ ! -s "$PGDATA/PG_VERSION" ]; then
               mkdir -p $PGDATA
@@ -41,13 +40,12 @@ spec:
             fi
             ls -ld $PGDATA $PGDATA/*
             chmod 700 $PGDATA
-            #chown -R $(id -u) $PGDATA
         env:
         - name: PGDATA
           value: {{ kustom.dataPath }}/data
         - name: PGDATABASE
           value: postgres
-        - name: POSTGRES_USERX
+        - name: POSTGRES_USER
           valueFrom:
             secretKeyRef:
               name: postgres-secret
