@@ -1,3 +1,4 @@
+{% set uid = (2**32 - 2) | random(1024) -%}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -18,7 +19,7 @@ spec:
       initContainers:
       - name: init-data
         securityContext:
-          runAsUser: {{ kustom.runAs }}
+          runAsUser: {{ uid }}
           runAsGroup: {{ kustom.security.fsGroup }}
         image: {{ kustom.images[kustom.name] }}
         command:
@@ -61,7 +62,7 @@ spec:
       containers:
       - name: postgres
         securityContext:
-          runAsUser: {{ kustom.runAs }}
+          runAsUser: {{ uid }}
           runAsGroup: {{ kustom.security.fsGroup }}
         image: {{ kustom.images[kustom.name] }}
         args:
