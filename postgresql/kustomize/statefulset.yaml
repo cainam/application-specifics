@@ -36,6 +36,7 @@ spec:
               psql -U $(id -u) -c "ALTER USER ${POSTGRES_USER} WITH SUPERUSER;" 
               pg_ctl stop
             fi
+            ls -ld $PGDATA $PGDATA/*
             chmod 700 $PGDATA
             #chown -R $(id -u) $PGDATA
         env:
