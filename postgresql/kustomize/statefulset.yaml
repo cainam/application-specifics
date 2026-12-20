@@ -35,6 +35,8 @@ spec:
               psql -U $(id -u) -c "ALTER USER ${POSTGRES_USER} WITH SUPERUSER;" 
               pg_ctl stop
             fi
+            chmod 700 $PGDATA
+            chown -R $(id -u) $PGDATA
         env:
         - name: PGDATA
           value: {{ kustom.dataPath }}/data
