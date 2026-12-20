@@ -23,21 +23,23 @@ spec:
           - -c
           - |
             set -x
-            rm -rf {{ kustom.dataPath }}/data
+            rm -rf $PGDATA/data
             id
-            ls -dl {{ kustom.dataPath }}/
-            ls -l {{ kustom.dataPath }}/
-            ls -dl {{ kustom.dataPath }}/data
-            ls -l {{ kustom.dataPath }}/data
-            if [ ! -s "{{ kustom.dataPath }}/PG_VERSION" ]; then
-              mkdir -p {{ kustom.dataPath }}/data
-              initdb -D '{{ kustom.dataPath }}/' 
+            ls -dl {{ kustom.dataPath }}
+            ls -l {{ kustom.dataPath }}
+            ls -dl $PGDATA/
+            ls -l $PGDATA/
+            if [ ! -s "$PGDATA/PG_VERSION" ]; then
+              mkdir -p $PGDATA
+              initdb -D $PGDATA
               pg_ctl start
               psql -U postgres -c "CREATE USER ${POSTGRES_USER} WITH PASSWORD '${POSTGRES_PASSWORD}';" 
               psql -U postgres -c "ALTER USER ${POSTGRES_USER} WITH SUPERUSER;" 
               pg_ctl stop
             fi
         env:
+        - name: PGDATA
+          value: {{ kustom.dataPath }}/data
         - name: POSTGRES_USER
           valueFrom:
             secretKeyRef:
