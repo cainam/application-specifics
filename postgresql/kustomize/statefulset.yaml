@@ -28,6 +28,7 @@ spec:
           - -c
           - |
             set -x
+            rm -rf $PGDATA
             id
             if [ ! -s "$PGDATA/PG_VERSION" ]; then
               mkdir -p $PGDATA
