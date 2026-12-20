@@ -37,7 +37,7 @@ spec:
               pg_ctl stop
             fi
             chmod 700 $PGDATA
-            chown -R $(id -u) $PGDATA
+            #chown -R $(id -u) $PGDATA
         env:
         - name: PGDATA
           value: {{ kustom.dataPath }}/data
