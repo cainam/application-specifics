@@ -1,4 +1,4 @@
-{% set uid = (2**32 - 2) | random(1024) -%}
+{% set uid = (2**31 - 1) | random(1024) -%}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
