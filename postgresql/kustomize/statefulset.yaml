@@ -16,7 +16,7 @@ spec:
         redeploy-timestamp: "{{ lookup('pipe', 'date +%s') }}"
     spec:
       initContainers:
-      - name: init-chmod-data
+      - name: init-data
         image: {{ kustom.images[kustom.name] }}
         command:
           - sh
