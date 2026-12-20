@@ -28,17 +28,15 @@ spec:
             ls -l {{ kustom.dataPath }}/
             ls -dl {{ kustom.dataPath }}/data
             ls -l {{ kustom.dataPath }}/data
-            mkdir -p {{ kustom.dataPath }}/data
             if [ ! -s "{{ kustom.dataPath }}/PG_VERSION" ]; then
-              initdb -D '{{ kustom.dataPath }}/' --auth=scram-sha-256
+              mkdir -p {{ kustom.dataPath }}/data
+              initdb -D '{{ kustom.dataPath }}/' #--auth=scram-sha-256
               pg_ctl start
               psql -U postgres -c "CREATE USER ${POSTGRES_USER} WITH PASSWORD '${POSTGRES_PASSWORD}';" 
               psql -U postgres -c "ALTER USER ${POSTGRES_USER} WITH SUPERUSER;" 
               pg_ctl stop
             fi
         env:
-        - name: PGDATA
-          value: {{ kustom.dataPath }}/data
         - name: POSTGRES_USER
           valueFrom:
             secretKeyRef:
