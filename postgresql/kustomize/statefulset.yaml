@@ -23,6 +23,7 @@ spec:
           - -c
           - |
             set -x
+            rm -rf {{ kustom.dataPath }}/data
             id
             ls -dl {{ kustom.dataPath }}/
             ls -l {{ kustom.dataPath }}/
