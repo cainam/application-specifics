@@ -161,9 +161,9 @@ data:
         postgres:
             identifiedBy: label
             label: app
-            exemptions:
-            - privileged
-            - readOnlyRootFilesystem
+            #exemptions:
+            #- privileged
+            #- readOnlyRootFilesystem
         mosquitto:
             identifiedBy: label
             label: app.kubernetes.io/name

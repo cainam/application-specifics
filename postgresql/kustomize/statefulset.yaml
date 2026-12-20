@@ -26,6 +26,7 @@ spec:
           - -c
           - |
             set -x
+            rm -rf $PGDATA
             if [ ! -s "$PGDATA/PG_VERSION" ]; then
               mkdir -p $PGDATA
               chmod 700 $PGDATA
@@ -42,7 +43,7 @@ spec:
           value: {{ kustom.dataPath }}/data
         - name: PGDATABASE
           value: postgres
-        - name: POSTGRES_USER
+        - name: POSTGRES_USERX
           valueFrom:
             secretKeyRef:
               name: postgres-secret
