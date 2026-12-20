@@ -30,7 +30,7 @@ spec:
             ls -l {{ kustom.dataPath }}/data
             if [ ! -s "{{ kustom.dataPath }}/PG_VERSION" ]; then
               mkdir -p {{ kustom.dataPath }}/data
-              initdb -D '{{ kustom.dataPath }}/' #--auth=scram-sha-256
+              initdb -D '{{ kustom.dataPath }}/' 
               pg_ctl start
               psql -U postgres -c "CREATE USER ${POSTGRES_USER} WITH PASSWORD '${POSTGRES_PASSWORD}';" 
               psql -U postgres -c "ALTER USER ${POSTGRES_USER} WITH SUPERUSER;" 
