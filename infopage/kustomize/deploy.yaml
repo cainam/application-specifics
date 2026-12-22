@@ -25,6 +25,8 @@ spec:
         command:
         - python
         env:
+        - name: REGISTRY
+          value: {{ registry }}
         - name: FLOWS_PRIVATE_KEY
           valueFrom:
             secretKeyRef:

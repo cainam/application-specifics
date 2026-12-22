@@ -7,6 +7,7 @@ import subprocess
 import logging
 import functools
 import requests
+import os
 
 import infopage.helper
 
@@ -32,7 +33,7 @@ def log(func):
 
 templates = Jinja2Templates(directory="templates")
 general_pages_router = APIRouter()
-registry = "https://myregistry.adm13:443"
+registry = os.environ.get("REGISTRY")
 	
 loglev = logging.getLogger("uvicorn.access").level
 
@@ -80,7 +81,10 @@ def services_status(request: Request):
     from datetime import datetime
 
     output={}
-    output["registry"] = subprocess.run(["curl","-k","-s","-X","GET","-I",registry+"/v2/_catalog"], capture_output=True).stdout.decode('ascii')
+    if registry:
+      output["registry"] = subprocess.run(["curl","-k","-s","-X","GET","-I","https://"+registry+"/v2/_catalog"], capture_output=True).stdout.decode('ascii')
+    else:
+      output["registry"] = 'REGISTRY environment variable not set or empty'
 
     stage3_html = subprocess.run(["curl","-s","http://distfiles.gentoo.org/releases/arm64/autobuilds/current-stage3-arm64-musl-hardened-openrc/"], capture_output=True, text=True, encoding='utf-8').stdout
     stage3_pattern = re.compile(r'<a\s+href=["\'](.*?\.tar\.xz)["\'][^>]*>', re.IGNORECASE)
@@ -128,11 +132,11 @@ async def delete_image(request: Request):
 
     # header includes digest already, but I went to compute it from the body
     headers = {'Accept': 'application/vnd.docker.distribution.manifest.v2+json,application/vnd.oci.image.manifest.v1+json'}
-    manifest = requests.get(registry+"/v2/"+payload["image"]+"/manifests/"+payload["tag"], verify=cacert, headers=headers)
+    manifest = requests.get("https://"+registry+"/v2/"+payload["image"]+"/manifests/"+payload["tag"], verify=cacert, headers=headers)
     hexdigest = hashlib.sha256(manifest.text.encode()).hexdigest()
     logger.info("digest for deletion: "+hexdigest)
     
-    del_return = requests.delete(registry+"/v2/"+payload["image"]+"/manifests/sha256:"+hexdigest, verify=cacert, headers=headers)
+    del_return = requests.delete("https://"+registry+"/v2/"+payload["image"]+"/manifests/sha256:"+hexdigest, verify=cacert, headers=headers)
     #logger("del_return: "+str(del_return))
 
     logger.info("status:"+str(del_return.status_code))
@@ -142,11 +146,14 @@ async def delete_image(request: Request):
 def registry_images(request: Request):
   cacert = '/certs/service-ca-bundle.crt'
   headers = {}
-  images = requests.get(registry+"/v2/_catalog", verify=cacert, headers=headers).json()
+  if not registry:
+    return "REGISTRY environment variable not set"
+
+  images = requests.get("https://"+registry+"/v2/_catalog", verify=cacert, headers=headers).json()
 
   images_list = []
   for i in images["repositories"]:
-    versions = requests.get(registry+"/v2/"+i+"/tags/list", verify=cacert, headers=headers).json()
+    versions = requests.get("https://"+registry+"/v2/"+i+"/tags/list", verify=cacert, headers=headers).json()
     if versions["tags"] is None:
       images_list.append([i, 'None'])
     else:
