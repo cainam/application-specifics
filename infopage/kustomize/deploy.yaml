@@ -27,6 +27,8 @@ spec:
         env:
         - name: REGISTRY
           value: {{ registry }}
+        - name: DEPLOY_LOG
+          value: "/sys-info/daily_deploy.log"
         - name: FLOWS_PRIVATE_KEY
           valueFrom:
             secretKeyRef:

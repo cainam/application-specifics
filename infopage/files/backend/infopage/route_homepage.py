@@ -34,6 +34,7 @@ def log(func):
 templates = Jinja2Templates(directory="templates")
 general_pages_router = APIRouter()
 registry = os.environ.get("REGISTRY")
+deploy_log = os.environ.get("DEPLOY_LOG")
 	
 loglev = logging.getLogger("uvicorn.access").level
 
@@ -118,6 +119,15 @@ def services_status(request: Request):
             latest_date = current_date
             latest_file_name = full_file_name
     output['stage3'] = output['stage3'] + '\n' + latest_file_name
+
+    if deploy_log:
+      try:
+        with open("example.txt", "r", encoding="utf-8") as f:
+          output['deploy'] = f.read()
+      except FileNotFoundError:
+        output['deploy'] = "deploy file "+deploy_log+" not found"
+    else:
+      output['deploy'] = "DEPLOY_LOG variable not set"
 
     # logger.info("response: "+response)
     return templates.TemplateResponse(request=request,name="service_status.html",context={"content": output, "name": "service status" } )
