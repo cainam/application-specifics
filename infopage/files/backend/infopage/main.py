@@ -22,6 +22,8 @@ def start_application():
 
 app = start_application()
 
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
 @app.middleware('http')
 async def some_middleware(request: Request, call_next):
     #logger.info("request.scope: "+str(request.scope))
