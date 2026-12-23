@@ -122,7 +122,7 @@ def services_status(request: Request):
 
     if deploy_log:
       try:
-        with open("example.txt", "r", encoding="utf-8") as f:
+        with open(deploy_log, "r", encoding="utf-8") as f:
           output['deploy'] = f.read()
       except FileNotFoundError:
         output['deploy'] = "deploy file "+deploy_log+" not found"
