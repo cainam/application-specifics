@@ -1,6 +1,7 @@
 #main.py 
 
 from fastapi import FastAPI, Request
+from fastapi.staticfiles import StaticFiles
 from infopage.config import settings
 from infopage.route_homepage import general_pages_router
 
