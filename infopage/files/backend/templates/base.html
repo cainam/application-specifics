@@ -1,7 +1,14 @@
 <!DOCTYPE html>
 <html lang="en-us">
 <head>
-  <base href="https://my-lb.adm13/infopage" target="_blank">
+    <script>
+      const basePath = window.location.pathname.endsWith("/")
+        ? window.location.pathname
+        : window.location.pathname + "/";
+      const base = document.createElement("base");
+      base.href = basePath;
+      document.head.prepend(base);
+    </script>
     <script>
     const currentUrl = window.location.href;
 
