@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
       - name: {{ kustom.name }}
-        image: {{ kustom.images['python-operator'] }}
+        image: {{ kustom.images[kustom.name] }}
         command:
         - kopf
         - run
