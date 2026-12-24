@@ -43,7 +43,7 @@ images:
   requires:
   - bazel
   build:
-    packages: app-arch/zip
+    Xpackages: app-arch/zip
     configure_builder: |
       echo 'llvm-runtimes/libunwind static-libs' > /etc/portage/package.use/llvm-libunwind
       cat /etc/portage/profile/package.use.force/llvm | sed -e 's#core/llvm#core/lld#' > /etc/portage/profile/package.use.force/lld
