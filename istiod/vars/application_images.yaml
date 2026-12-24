@@ -47,6 +47,7 @@ images:
     configure_builder: |
       echo 'llvm-runtimes/libunwind static-libs' > /etc/portage/package.use/llvm-libunwind
       cat /etc/portage/profile/package.use.force/llvm | sed -e 's#core/llvm#core/lld#' > /etc/portage/profile/package.use.force/lld
+      cat /etc/portage/profile/package.use.force/llvm | sed -e 's#core/llvm#core/clang#' > /etc/portage/profile/package.use.force/clang
       cat /etc/portage/profile/package.use.force/*
       emerge llvm-core/clang llvm-runtimes/libcxx llvm-runtimes/libunwind llvm-core/lld dev-util/claude-code app-misc/jq app-shells/bash dev-python/pip
       export PATH=$(stat --printf="%n" /usr/lib/llvm/*/bin):$PATH
